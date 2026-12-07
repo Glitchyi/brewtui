@@ -16,7 +16,7 @@ import (
 type freshness int
 
 const (
-	pkgFresh  freshness = iota
+	pkgFresh freshness = iota
 	pkgAging
 	pkgRotten
 )
@@ -606,6 +606,9 @@ func maxInt(a, b int) int {
 
 // ── brew ──────────────────────────────────────────────────────────────────────
 
+// caskWarning records a non-fatal cask listing failure, shown after the TUI exits.
+var caskWarning error
+
 func fetchPackages() ([]pkg, error) {
 	type result struct {
 		pkgs []pkg
@@ -630,7 +633,9 @@ func fetchPackages() ([]pkg, error) {
 	}
 	cr := <-caskCh
 	if cr.err != nil {
-		return nil, cr.err
+		// Casks are best-effort: an untrusted tap shouldn't stop formulae from loading.
+		caskWarning = cr.err
+		cr.pkgs = nil
 	}
 
 	all := append(fr.pkgs, cr.pkgs...)
@@ -706,7 +711,15 @@ func main() {
 		os.Exit(1)
 	}
 
+	if caskWarning != nil {
+		fmt.Fprintln(os.Stderr, "warning: casks skipped:", caskWarning)
+	}
+
 	m, ok := result.(model)
+	if ok && m.err != nil {
+		fmt.Fprintln(os.Stderr, "error:", m.err)
+		os.Exit(1)
+	}
 	if !ok || !m.confirmed {
 		return
 	}
